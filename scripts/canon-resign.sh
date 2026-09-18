@@ -88,7 +88,13 @@ export CANON_HOME INVENTORY BASELINE LEDGER CANON_ACTOR_ROLE="${ROLE:-}"
 export CANON_VERIFY="${CANON_VERIFY:-$CANON_BIN/canon-verify.sh}"
 
 exec "$PY" - "$@" <<'PYEOF'
-import hashlib, json, os, sys, time, glob, tempfile
+import hashlib, json, os, posixpath, sys, time, glob, tempfile
+# ★Windows 이식성 패치(2026-09-18, dept-2): 전역 os.path 몬키패치는 tempfile 등 표준
+# 라이브러리 내부(mkdtemp가 os.path.abspath에 의존)를 깨뜨리므로 금지 — 로컬 별칭만 쓴다.
+_pnorm = lambda p: posixpath.normpath(str(p).replace("\\", "/"))
+_pdirname = lambda p: posixpath.dirname(str(p).replace("\\", "/"))
+_pisabs = lambda p: (lambda s: s.startswith("/") or (len(s) > 1 and s[1] == ":"))(str(p).replace("\\", "/"))
+_pabspath = lambda p: (str(p).replace("\\", "/") if _pisabs(p) else posixpath.normpath(posixpath.join(os.getcwd().replace("\\", "/"), str(p).replace("\\", "/"))))
 
 INVENTORY = os.environ["INVENTORY"]
 BASELINE  = os.environ["BASELINE"]
@@ -143,12 +149,12 @@ def expand(entries):
                 for fn in sorted(files):
                     p = os.path.join(root, fn)
                     if fn.endswith(".md") and not excluded(p):
-                        out.setdefault(os.path.abspath(p), tier)
+                        out.setdefault(_pabspath(p), tier)
         else:
             hits = sorted(glob.glob(sel)) if any(c in sel for c in "*?[") else [sel]
             for p in hits:
                 if os.path.isfile(p) and not excluded(p):
-                    out[os.path.abspath(p)] = tier
+                    out[_pabspath(p)] = tier
     return out
 
 def read_baseline(path=None):
@@ -171,7 +177,7 @@ def read_baseline(path=None):
 def write_baseline(rows, path=None):
     """원자적 전량 교체(tmp+rename). 베이스라인은 원장이 아니라 현재 상태 스냅샷이다."""
     p = path or BASELINE
-    d = os.path.dirname(p) or "."
+    d = _pdirname(p) or "."
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".baseline.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -218,7 +224,7 @@ def parse_args(argv):
         elif a.startswith("-"):
             return None, None, None, None, None, "알 수 없는 옵션: %s" % a
         else:
-            targets.append(os.path.abspath(os.path.expanduser(a)))
+            targets.append(_pabspath(os.path.expanduser(a)))
         i += 1
     return reason, targets, rebuild, all_diff, attest, None
 

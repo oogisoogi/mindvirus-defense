@@ -31,7 +31,14 @@ fi
 
 export CANON_HOME INVENTORY BASELINE LEDGER
 exec "$PY" - "$@" <<'PYEOF'
-import hashlib, json, os, sys, glob, time
+import hashlib, json, os, posixpath, sys, glob, time
+# ★Windows 이식성 패치(2026-09-18, dept-2): canon-guard.sh와 동일 사유(forward-slash POSIX
+# 경로 전제). 전역 os.path 몬키패치는 금지(표준 라이브러리 내부 동작을 깨뜨릴 수 있음) —
+# 이 스크립트의 canon-경로 비교에서만 쓰는 로컬 별칭으로 한정한다(동작 변경 없음).
+_pnorm = lambda p: posixpath.normpath(str(p).replace("\\", "/"))
+_pdirname = lambda p: posixpath.dirname(str(p).replace("\\", "/"))
+_pisabs = lambda p: (lambda s: s.startswith("/") or (len(s) > 1 and s[1] == ":"))(str(p).replace("\\", "/"))
+_pabspath = lambda p: (str(p).replace("\\", "/") if _pisabs(p) else posixpath.normpath(posixpath.join(os.getcwd().replace("\\", "/"), str(p).replace("\\", "/"))))
 
 INVENTORY = os.environ["INVENTORY"]
 BASELINE  = os.environ["BASELINE"]
@@ -103,13 +110,13 @@ def expand(entries):
                     p = os.path.join(root, fn)
                     if not fn.endswith(".md") or excluded(p):
                         continue
-                    out.setdefault(os.path.abspath(p), tier)
+                    out.setdefault(_pabspath(p), tier)
         else:
             hits = sorted(glob.glob(sel)) if any(c in sel for c in "*?[") else [sel]
             for p in hits:
                 if not os.path.isfile(p) or excluded(p):
                     continue
-                out[os.path.abspath(p)] = tier      # 명시 지정은 watch 상속을 덮는다
+                out[_pabspath(p)] = tier      # 명시 지정은 watch 상속을 덮는다
     return out
 
 def read_baseline():
@@ -327,14 +334,14 @@ def self_test():
         # ⑤ watch 새 파일 → NOTICE/ADDED
         m2 = os.path.join(memd, "c.md"); open(m2, "w").write("new memory\n")
         fnd, _, _, _ = verify()
-        if not any(f["kind"] == "ADDED" and f["level"] == "NOTICE" and f["path"] == m2 for f in fnd):
+        if not any(f["kind"] == "ADDED" and f["level"] == "NOTICE" and f["path"] == m2.replace("\\", "/") for f in fnd):
             fails.append("⑤watch 새 파일이 NOTICE/ADDED로 안 잡힘: %s" % fnd)
         sign()
 
         # ⑥ watch 기존 파일 수정 → ALERT/MODIFIED
         open(m1, "w").write("body a TAMPERED\n")
         fnd, _, _, _ = verify()
-        if not any(f["kind"] == "MODIFIED" and f["level"] == "ALERT" and f["path"] == m1 for f in fnd):
+        if not any(f["kind"] == "MODIFIED" and f["level"] == "ALERT" and f["path"] == m1.replace("\\", "/") for f in fnd):
             fails.append("⑥watch 기존 파일 수정이 ALERT로 안 잡힘: %s" % fnd)
         sign()
 

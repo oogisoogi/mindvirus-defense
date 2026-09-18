@@ -11,7 +11,15 @@
 set -u
 KIT_ROOT="${KIT_ROOT:-$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)}"
 BIN="$KIT_ROOT/scripts"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+# ★Windows 이식성 패치(2026-09-18, dept-2): bash mktemp -d는 Git-Bash에서 POSIX 스타일
+# /tmp/tmp.xxx를 내는데, 스크립트들이 부르는 네이티브 Windows python3가 그 경로를 못 찾는다
+# (canon-sentinel.sh와 동일 사유). 같은 인터프리터로 temp dir을 만들어 일치시킨다.
+_PY="$(command -v python3 2>/dev/null || command -v python 2>/dev/null || printf '')"
+mktemp_d() {
+  if [ -n "$_PY" ]; then "$_PY" -c 'import tempfile;print(tempfile.mkdtemp())' 2>/dev/null && return 0; fi
+  mktemp -d
+}
+T="$(mktemp_d)"; trap 'rm -rf "$T"' EXIT
 fails=0; step=0
 
 ok()   { printf '   ✔ %s\n' "$*"; }
@@ -169,7 +177,7 @@ want 0 $? "무관 경로는 여전히 통과(합집합이 전부를 막는 것�
 bash "$BIN/canon-init.sh" --protected >/dev/null 2>&1     # 목록 복구
 
 head_ "★씨앗 상태에서는 보호 목록을 파생하지 않는가 (예시 경로만 지키는 사고 방지)"
-T3="$(mktemp -d)"
+T3="$(mktemp_d)"
 CANON_HOME="$T3" CANON_INVENTORY="$T3/inventory.conf" CANON_PROTECTED="$T3/protected.conf" \
   bash "$BIN/canon-init.sh" >/dev/null 2>&1
 if [ -f "$T3/inventory.conf" ] && [ ! -f "$T3/protected.conf" ]; then
@@ -245,7 +253,7 @@ want 5 $? "베이스라인 삭제 후 하위 에이전트 재부트스트랩 거
 [ ! -f "$CANON_BASELINE" ] && ok "베이스라인이 다시 찍히지 않았다" || bad "세탁이 성공했다"
 
 head_ "★위 봉쇄가 attest 때문임을 증명 — attest 없는 새 픽스처에서는 허용된다"
-T2="$(mktemp -d)"; mkdir -p "$T2/canon" "$T2/docs"
+T2="$(mktemp_d)"; mkdir -p "$T2/canon" "$T2/docs"
 printf 'v1\n' > "$T2/docs/CLAUDE.md"
 printf 'strict\t%s\n' "$T2/docs/CLAUDE.md" > "$T2/canon/inventory.conf"
 CANON_HOME="$T2/canon" CANON_INVENTORY="$T2/canon/inventory.conf" \
