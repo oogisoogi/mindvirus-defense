@@ -72,7 +72,13 @@ fi
 # ── self-test 는 아래 배터리로 분기 ────────────────────────────────
 case " $* " in *" --self-test "*) exec "$0" --run-self-test-impl ;; esac
 if [ "${1:-}" = "--run-self-test-impl" ]; then
-  T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  # ★Windows 이식성 패치(2026-09-18, dept-2): bash mktemp -d는 Git-Bash에서 POSIX 스타일
+  # /tmp/tmp.xxx 경로를 내는데, 이 스크립트가 부르는 $PY(네이티브 Windows python3)는 그 경로를
+  # 올바로 못 찾는다(guard/verify/resign 자체 self-test는 python tempfile.mkdtemp()를 써서
+  # 문제 없었음 — sentinel만 bash 레벨 mktemp를 썼다). 같은 $PY로 temp dir을 만들어 일치시킨다.
+  T="$("$PY" -c 'import tempfile;print(tempfile.mkdtemp())' 2>/dev/null)"
+  [ -n "$T" ] && [ -d "$T" ] || T="$(mktemp -d)"
+  trap 'rm -rf "$T"' EXIT
   mkdir -p "$T/canon" "$T/docs"
   printf 'v1\n' > "$T/docs/CLAUDE.md"
   printf 'strict\t%s\n' "$T/docs/CLAUDE.md" > "$T/canon/inventory.conf"

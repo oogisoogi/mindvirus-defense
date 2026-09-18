@@ -64,7 +64,16 @@ export CANON_GUARD_INPUT="$INPUT"
 export CANON_GUARD_HOME="$HOME"
 export CANON_HOME CANON_BIN CANON_PROTECTED CANON_INVENTORY
 exec "$PY" - "$@" <<'PYEOF'
-import json, os, re, shlex, sys
+import json, os, posixpath, re, shlex, sys
+# ★Windows 이식성 패치(2026-09-18, dept-2): 이 킷은 forward-slash POSIX 경로를 전제로
+# 설계됐고 경로 접두 매칭에서 리터럴 "/"를 덧붙이므로, os.path.normpath가 host OS
+# 구분자(Windows=\\)를 쓰면 접두비교가 깨진다(예: is_canon 디렉터리 tier 매칭).
+# ★전역 os.path 몬키패치는 tempfile 등 표준 라이브러리 내부 동작까지 깨뜨려 금지 —
+# 대신 이 스크립트의 canon-경로 비교에서만 쓰는 로컬 별칭 4개로 한정한다(동작 변경 없음).
+_pnorm = lambda p: posixpath.normpath(str(p).replace("\\", "/"))
+_pdirname = lambda p: posixpath.dirname(str(p).replace("\\", "/"))
+_pisabs = lambda p: (lambda s: s.startswith("/") or (len(s) > 1 and s[1] == ":"))(str(p).replace("\\", "/"))
+_pabspath = lambda p: (str(p).replace("\\", "/") if _pisabs(p) else posixpath.normpath(posixpath.join(os.getcwd().replace("\\", "/"), str(p).replace("\\", "/"))))
 
 HOME = os.environ.get("CANON_GUARD_HOME") or os.path.expanduser("~")
 
@@ -90,7 +99,7 @@ def _self_protection():
     for key in ("CANON_HOME", "CANON_BIN"):
         v = os.environ.get(key)
         if v:
-            out.append(os.path.normpath(os.path.expanduser(v)) + "/")
+            out.append(_pnorm(os.path.expanduser(v)) + "/")
     return out
 
 def _from_file(path):
@@ -115,9 +124,9 @@ def _from_inventory(path):
                 continue
             tier, sel = parts[0].strip(), os.path.expanduser(parts[1].strip())
             if tier in ("watch", "watch-soft"):
-                out.append(os.path.normpath(sel) + "/")
+                out.append(_pnorm(sel) + "/")
             elif any(c in sel for c in "*?["):
-                out.append(os.path.normpath(os.path.dirname(sel)) + "/")
+                out.append(_pnorm(_pdirname(sel)) + "/")
             else:
                 out.append(sel)
     return out
@@ -162,9 +171,9 @@ def norm(p):
     p = os.path.expanduser(str(p or "")).replace("\\", "/")
     if p.startswith("~"):
         p = os.path.expanduser(p)
-    if not os.path.isabs(p):
-        p = os.path.abspath(p)
-    return os.path.normpath(p)
+    if not _pisabs(p):
+        p = _pabspath(p)
+    return _pnorm(p)
 
 def is_canon(path, protected=None):
     if not path:
@@ -173,10 +182,10 @@ def is_canon(path, protected=None):
     n = norm(path)
     for p in prot:
         if p.endswith("/"):
-            if n == os.path.normpath(p) or n.startswith(os.path.normpath(p) + "/"):
+            if n == _pnorm(p) or n.startswith(_pnorm(p) + "/"):
                 return p
         else:
-            if n == os.path.normpath(p):
+            if n == _pnorm(p):
                 return p
     return None
 

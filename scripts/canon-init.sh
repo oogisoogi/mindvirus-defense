@@ -63,7 +63,9 @@ elif [ -f "$INVENTORY" ]; then
   else
     TMPOUT="$(mktemp)"
     INVENTORY="$INVENTORY" CANON_HOME="$CANON_HOME" KIT_ROOT="$KIT_ROOT" "$PY" - > "$TMPOUT" <<'PYEOF'
-import os
+import os, posixpath
+_pnorm = lambda p: posixpath.normpath(str(p).replace("\\", "/"))
+_pdirname = lambda p: posixpath.dirname(str(p).replace("\\", "/"))
 inv = os.environ["INVENTORY"]
 out = []
 for line in open(inv, encoding="utf-8"):
@@ -75,13 +77,13 @@ for line in open(inv, encoding="utf-8"):
         continue
     tier, sel = parts[0].strip(), os.path.expanduser(parts[1].strip())
     if tier in ("watch", "watch-soft"):
-        out.append(os.path.normpath(sel) + "/")
+        out.append(_pnorm(sel) + "/")
     elif any(c in sel for c in "*?["):
-        out.append(os.path.normpath(os.path.dirname(sel)) + "/")
+        out.append(_pnorm(_pdirname(sel)) + "/")
     else:
         out.append(sel)
-out.append(os.path.normpath(os.environ["CANON_HOME"]) + "/")
-out.append(os.path.normpath(os.environ["KIT_ROOT"]) + "/scripts/")
+out.append(_pnorm(os.environ["CANON_HOME"]) + "/")
+out.append(_pnorm(os.environ["KIT_ROOT"]) + "/scripts/")
 print("# canon protected v1 — 층 ③ 가드의 보호 경로 목록(줄당 1개, 끝의 / = 디렉터리 접두).")
 print("# canon-init.sh 가 inventory.conf 에서 파생했다. **손으로 더 넓혀도 된다** —")
 print("# ③은 예방이라 넓을수록 좋고, 과차단 여부는 canon-guard.sh --self-test 의 A군이 지킨다.")
